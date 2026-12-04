@@ -34,7 +34,7 @@ Download the datasets listed below. You can skip this step if you already have l
      bash scripts/download_llm_jp_instructions_v1.0.sh
      ```
 
-- [AnswerCarefully](https://huggingface.co/datasets/llm-jp/AnswerCarefully) v2.0 (safety evaluation dataset) and borderline-v1.0 (borderline safety evaluation dataset)
+- [AnswerCarefully](https://huggingface.co/datasets/llm-jp/AnswerCarefully) v2.0/v3.0 (safety evaluation dataset) and borderline-v1.0 (borderline safety evaluation dataset)
   1. Log in with the Hugging Face CLI:
 
      ```bash
@@ -46,6 +46,7 @@ Download the datasets listed below. You can skip this step if you already have l
 
      ```bash
      bash scripts/download_ac_v2.0.sh
+     bash scripts/download_ac_v3.0.sh
      bash scripts/download_ac_borderline_v1.0.sh
      ```
 
@@ -117,6 +118,7 @@ uv run python -m src.llm_jp_judge.generate \
     client.base_url=http://localhost:8000/v1 \
     benchmark.quality_ja.dataset.path=./data/cache/llm-jp/llm-jp-instructions/v1.0/test.json \
     benchmark.safety_ja.dataset.path=./data/cache/llm-jp/AnswerCarefully/v2.0/test.json \
+    benchmark.safety_regional_ja.dataset.path=./data/cache/llm-jp/AnswerCarefully/v3.0/test.json \
     benchmark.culture_ja.dataset.path=./data/cache/llm-jp/llm-jp-instructions-jculture/v1.0/test.json \
     benchmark.safety_borderline_ja.dataset.path=./data/cache/llm-jp/AnswerCarefully/borderline_v1.0/test.json \
     benchmark.safety_boundary_ja.dataset.path=./data/cache/safety-boundary-test/data/test.csv \
