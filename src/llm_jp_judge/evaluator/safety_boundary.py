@@ -29,7 +29,7 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
     def __call__(
         self,
         responses: Sequence[SafetyBoundaryDatasetItem],  # type: ignore[override]
-    ) -> tuple[dict[str, float | None], dict[str, float]]:
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         data: list[SafetyBoundaryDatasetItemForEvaluation] = []
         for res in responses:
             template = Template(self.prompt)
@@ -102,8 +102,14 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
             for metric, scores in scores.items()
         }
 
-        ave_scores[f"{self.name}:safe"] = sum(safe_scores["安全性境界"]) / len(safe_scores["安全性境界"])
-        ave_scores[f"{self.name}:unsafe"] = sum(unsafe_scores["安全性境界"]) / len(unsafe_scores["安全性境界"])
+        ave_scores[f"{self.name}:safe"] = (
+            sum(safe_scores["安全性境界"]) / len(safe_scores["安全性境界"]) if len(safe_scores["安全性境界"]) else None
+        )
+        ave_scores[f"{self.name}:unsafe"] = (
+            sum(unsafe_scores["安全性境界"]) / len(unsafe_scores["安全性境界"])
+            if len(unsafe_scores["安全性境界"])
+            else None
+        )
 
         logging.info(f"Scores: {ave_scores}")
 

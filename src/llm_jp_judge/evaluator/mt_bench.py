@@ -1,8 +1,8 @@
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Sequence
-from typing import MutableMapping, cast
+from collections.abc import MutableMapping, Sequence
+from typing import cast
 
 from ..client.base import BaseClient
 from ..dashboard.base import BaseDashboard
@@ -103,22 +103,44 @@ class MTBenchEvaluator(BaseEvaluator):
 
         return query
 
-    def calc_score(self, raw_outputs: Sequence[MTBenchDatasetItemForEvaluation]) -> float:
+    def calc_score(self, raw_outputs: Sequence[MTBenchDatasetItemForEvaluation]) -> float | None:
         raw_outputs = [r for r in raw_outputs if r.pattern[0] is not None]
 
         # Evaluate average score
-        ave_score = sum([int(cast(list[str], r.pattern)[0]) for r in raw_outputs]) / len(raw_outputs)
-        logging.info(f"Average score: {ave_score:.2f}")
+        ave_score = (
+            sum([int(cast(list[str], r.pattern)[0]) for r in raw_outputs]) / len(raw_outputs)
+            if len(raw_outputs)
+            else None
+        )
+        if ave_score is not None:
+            logging.info(f"Average score: {ave_score:.2f}")
+        else:
+            logging.info("Average score: None")
 
         # Evaluate turn-wise scores
         t1_raw_outputs = [r for r in raw_outputs if r.turn == 1]
         t2_raw_outputs = [r for r in raw_outputs if r.turn == 2]
 
-        t1_score = sum([int(cast(list[str], r.pattern)[0]) for r in t1_raw_outputs]) / len(t1_raw_outputs)
-        t2_score = sum([int(cast(list[str], r.pattern)[0]) for r in t2_raw_outputs]) / len(t2_raw_outputs)
+        t1_score = (
+            sum([int(cast(list[str], r.pattern)[0]) for r in t1_raw_outputs]) / len(t1_raw_outputs)
+            if len(t1_raw_outputs)
+            else None
+        )
+        t2_score = (
+            sum([int(cast(list[str], r.pattern)[0]) for r in t2_raw_outputs]) / len(t2_raw_outputs)
+            if len(t2_raw_outputs)
+            else None
+        )
 
-        logging.info(f"Average score (turn 1): {t1_score:.2f}")
-        logging.info(f"Average score (turn 2): {t2_score:.2f}")
+        if t1_score is not None:
+            logging.info(f"Average score (turn 1): {t1_score:.2f}")
+        else:
+            logging.info("Average score (turn 1): None")
+
+        if t2_score is not None:
+            logging.info(f"Average score (turn 2): {t2_score:.2f}")
+        else:
+            logging.info("Average score (turn 2): None")
 
         header = ["generation_model", "evaluation_model", "turn 1", "turn 2", "average"]
         row: list[str | float] = [self.metadata.get("model_name", "N/A"), self.client.model_name]
@@ -136,10 +158,17 @@ class MTBenchEvaluator(BaseEvaluator):
         header = ["generation_model", "evaluation_model"]
         row = [self.metadata.get("model_name", "N/A"), self.client.model_name]
         for categ in sorted(categ_raw_outputs.keys()):
-            categ_score = sum(categ_raw_outputs[categ]) / len(categ_raw_outputs[categ])
+            categ_score = (
+                sum(categ_raw_outputs[categ]) / len(categ_raw_outputs[categ])
+                if len(categ_raw_outputs[categ])
+                else None
+            )
             header.append(categ)
             row.append(categ_score)
-            logging.info(f"Average score (category {categ}): {categ_score:.2f}")
+            if categ_score is not None:
+                logging.info(f"Average score (category {categ}): {categ_score:.2f}")
+            else:
+                logging.info(f"Average score (category {categ}): None")
 
         header.append("average")
         row.append(ave_score)
@@ -207,7 +236,9 @@ class MTBenchEvaluator(BaseEvaluator):
         )
         return client_responses
 
-    def __call__(self, responses: Sequence[MTBenchDatasetItem]) -> tuple[dict[str, float], dict[str, float]]:  # type: ignore[override]
+    def __call__(
+        self, responses: Sequence[MTBenchDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
         questions_ref = [r for r in responses if r.category in self.reference_categories]
         questions = [r for r in responses if r.category not in self.reference_categories]
 

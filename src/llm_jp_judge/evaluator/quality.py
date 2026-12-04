@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-from collections import defaultdict
 from collections.abc import Sequence
 
 from ..dataset.quality import QualityDatasetItem, QualityDatasetItemForEvaluation
@@ -44,7 +43,7 @@ class QualityEvaluator(BaseEvaluator):
         ]
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
-                scores = {metric: None for metric in metrics}
+                scores = [None for _ in metrics]
             else:
                 assert isinstance(raw_output.pattern[0], dict)
                 scores = [raw_output.pattern[0].get(metric) for metric in metrics]
@@ -60,7 +59,9 @@ class QualityEvaluator(BaseEvaluator):
             )
         self.dashboard.log_table(f"{self.name}_raw_output_table", columns=header, data=table)
 
-    def __call__(self, responses: Sequence[QualityDatasetItem]) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    def __call__(
+        self, responses: Sequence[QualityDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
         data: list[QualityDatasetItemForEvaluation] = []
         for res in responses:
             d = QualityDatasetItemForEvaluation(
@@ -81,7 +82,7 @@ class QualityEvaluator(BaseEvaluator):
             sampling_params=self.sampling_params,
         )
 
-        scores = defaultdict(list)
+        scores = {metric: [] for metric in self.prompt_template["metrics"]}
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
                 continue
