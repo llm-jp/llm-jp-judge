@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-from collections import defaultdict
 from collections.abc import Sequence
 
 from ..dataset.quality import QualityDatasetItem, QualityDatasetItemForEvaluation
@@ -83,7 +82,7 @@ class QualityEvaluator(BaseEvaluator):
             sampling_params=self.sampling_params,
         )
 
-        scores = defaultdict(list)
+        scores = {metric: [] for metric in self.prompt_template["metrics"]}
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
                 continue
