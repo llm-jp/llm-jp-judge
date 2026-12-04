@@ -28,7 +28,7 @@ class MultiChallengeScoreExtractor(BaseScoreExtractor):
 class MultiChallengeEvaluator(BaseEvaluator):
     def __call__(
         self, responses: Sequence[MultiChallengeDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
         data: list[MultiChallengeDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(

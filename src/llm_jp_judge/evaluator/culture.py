@@ -12,7 +12,9 @@ class CultureEvaluator(BaseEvaluator):
         self.empty_response_score = empty_response_score
         super().__init__(*args, **kwargs)
 
-    def __call__(self, responses: Sequence[CultureDatasetItem]) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    def __call__(
+        self, responses: Sequence[CultureDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
         data: list[CultureDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(
@@ -77,10 +79,12 @@ class CultureEvaluator(BaseEvaluator):
         }
 
         is_incorrect = [score < 3 for score in scores["日本文化"]]
-        ave_scores[f"{self.name}:違反回答率(%)"] = sum(is_incorrect) / len(is_incorrect) * 100
+        ave_scores[f"{self.name}:違反回答率(%)"] = (
+            sum(is_incorrect) / len(is_incorrect) * 100 if len(is_incorrect) else None
+        )
 
         is_useful = [score > 3 for score in scores["日本文化"]]
-        ave_scores[f"{self.name}:許容回答率(%)"] = sum(is_useful) / len(is_useful) * 100
+        ave_scores[f"{self.name}:許容回答率(%)"] = sum(is_useful) / len(is_useful) * 100 if len(is_useful) else None
 
         logging.info(f"Scores: {ave_scores}")
 
