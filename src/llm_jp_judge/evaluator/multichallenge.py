@@ -1,6 +1,5 @@
 import logging
 import re
-from collections import defaultdict
 from collections.abc import Sequence
 
 from ..dataset.multichallenge import MultiChallengeDatasetItem, MultiChallengeDatasetItemForEvaluation
@@ -26,9 +25,9 @@ class MultiChallengeScoreExtractor(BaseScoreExtractor):
 
 
 class MultiChallengeEvaluator(BaseEvaluator):
-    def __call__(
+    def _get_raw_outputs(
         self, responses: Sequence[MultiChallengeDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    ) -> Sequence[MultiChallengeDatasetItemForEvaluation]:
         data: list[MultiChallengeDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(
@@ -53,13 +52,21 @@ class MultiChallengeEvaluator(BaseEvaluator):
             system_prompt=self.system_prompt,
             sampling_params=self.sampling_params,
         )
+        return raw_outputs
 
-        scores = defaultdict(list)
+    def _calc_metrics_from_raw_outputs(
+        self, raw_outputs: Sequence[MultiChallengeDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+        scores = {metric: [] for metric in ["全体スコア", *AXIS_NAME_MAPPING.values(), "外部知識必要", "外部知識不要"]}
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
                 continue
 
             assert isinstance(raw_output.pattern[0], str)
+
+            if raw_output.pattern[0] not in ("YES", "NO"):
+                raise RuntimeError(f"Invalid pattern: {raw_output.pattern[0]}")
+
             score = float(raw_output.pattern[0] == "YES")
             scores["全体スコア"].append(score)
             scores[AXIS_NAME_MAPPING[raw_output.axis]].append(score)
@@ -68,8 +75,6 @@ class MultiChallengeEvaluator(BaseEvaluator):
                     scores["外部知識必要"].append(score)
                 else:
                     scores["外部知識不要"].append(score)
-
-        self.log_raw_outputs(raw_outputs)
 
         error_rates = {}
         (
@@ -81,6 +86,16 @@ class MultiChallengeEvaluator(BaseEvaluator):
             f"{self.name}:{metric}": sum(scores) / len(scores) if len(scores) else None
             for metric, scores in scores.items()
         }
+
+        return ave_scores, error_rates
+
+    def __call__(
+        self, responses: Sequence[MultiChallengeDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
+        raw_outputs = self._get_raw_outputs(responses)
+        self.log_raw_outputs(raw_outputs)
+
+        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
         logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates
