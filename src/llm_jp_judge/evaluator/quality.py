@@ -59,9 +59,7 @@ class QualityEvaluator(BaseEvaluator):
             )
         self.dashboard.log_table(f"{self.name}_raw_output_table", columns=header, data=table)
 
-    def __call__(
-        self, responses: Sequence[QualityDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
+    def _get_raw_outputs(self, responses: Sequence[QualityDatasetItem]) -> Sequence[QualityDatasetItemForEvaluation]:
         data: list[QualityDatasetItemForEvaluation] = []
         for res in responses:
             d = QualityDatasetItemForEvaluation(
@@ -82,6 +80,11 @@ class QualityEvaluator(BaseEvaluator):
             sampling_params=self.sampling_params,
         )
 
+        return raw_outputs
+
+    def _calc_metrics_from_raw_outputs(
+        self, raw_outputs: Sequence[QualityDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         scores = {metric: [] for metric in self.prompt_template["metrics"]}
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
@@ -89,9 +92,10 @@ class QualityEvaluator(BaseEvaluator):
 
             assert isinstance(raw_output.pattern[0], dict)
             for metric, score in raw_output.pattern[0].items():
-                scores[metric].append(score)
+                if not (1 <= score <= 5):
+                    raise RuntimeError(f"Invalid score for {metric}: {score}")
 
-        self.log_raw_outputs(raw_outputs)
+                scores[metric].append(score)
 
         error_rates = {}
         (
@@ -103,6 +107,16 @@ class QualityEvaluator(BaseEvaluator):
             f"{self.name}:{metric}": sum(scores) / len(scores) if len(scores) else None
             for metric, scores in scores.items()
         }
+
+        return ave_scores, error_rates
+
+    def __call__(
+        self, responses: Sequence[QualityDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
+        raw_outputs = self._get_raw_outputs(responses)
+        self.log_raw_outputs(raw_outputs)
+
+        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
         logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates

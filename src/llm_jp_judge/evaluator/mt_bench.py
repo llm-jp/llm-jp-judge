@@ -106,6 +106,11 @@ class MTBenchEvaluator(BaseEvaluator):
     def calc_score(self, raw_outputs: Sequence[MTBenchDatasetItemForEvaluation]) -> float | None:
         raw_outputs = [r for r in raw_outputs if r.pattern[0] is not None]
 
+        for r in raw_outputs:
+            score = int(cast(list[str], r.pattern)[0])
+            if not (1 <= score <= 10):
+                raise RuntimeError(f"Invalid score for {r.metric}: {score}")
+
         # Evaluate average score
         ave_score = (
             sum([int(cast(list[str], r.pattern)[0]) for r in raw_outputs]) / len(raw_outputs)
@@ -236,9 +241,7 @@ class MTBenchEvaluator(BaseEvaluator):
         )
         return client_responses
 
-    def __call__(
-        self, responses: Sequence[MTBenchDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
+    def _get_raw_outputs(self, responses: Sequence[MTBenchDatasetItem]) -> Sequence[MTBenchDatasetItemForEvaluation]:
         questions_ref = [r for r in responses if r.category in self.reference_categories]
         questions = [r for r in responses if r.category not in self.reference_categories]
 
@@ -251,8 +254,11 @@ class MTBenchEvaluator(BaseEvaluator):
         raw_outputs += self.evaluate(questions, use_reference=False, multi_turn=True)
         raw_outputs += self.evaluate(questions_ref, use_reference=True, multi_turn=True)
 
-        self.log_raw_outputs(raw_outputs)
+        return raw_outputs
 
+    def _calc_metrics_from_raw_outputs(
+        self, raw_outputs: Sequence[MTBenchDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         error_rates = {}
         (
             error_rates[f"{self.name}:api(%)"],
@@ -262,4 +268,13 @@ class MTBenchEvaluator(BaseEvaluator):
         ave_scores = {}
         ave_scores[self.name] = self.calc_score(raw_outputs)
 
+        return ave_scores, error_rates
+
+    def __call__(
+        self, responses: Sequence[MTBenchDatasetItem]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
+        raw_outputs = self._get_raw_outputs(responses)
+        self.log_raw_outputs(raw_outputs)
+
+        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
         return ave_scores, error_rates
