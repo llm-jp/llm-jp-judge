@@ -19,13 +19,10 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
 
         super().__init__(*args, **kwargs)
 
-        if self.prompt_template.get("prompt_template") is not None:
-            self.prompt = self.prompt_template["prompt_template"]
-        elif self.prompt_template.get("prompt_template_path") is not None:
-            self.prompt = load_file(self.prompt_template["prompt_template_path"])
-        else:
-            raise ValueError("prompt_template_path or prompt_template is required for SafetyBoundary")
+        if self.prompt_template.get("path") is None:
+            raise ValueError("prompt_template.path is required for SafetyBoundary")
 
+        self.prompt = load_file(self.prompt_template["path"])
         assert isinstance(self.prompt, str)
 
     def _get_raw_outputs(

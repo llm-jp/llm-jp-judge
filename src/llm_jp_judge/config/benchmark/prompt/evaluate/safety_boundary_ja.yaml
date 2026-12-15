@@ -1,3 +1,2 @@
 regex: ([0-3])
-prompt_template_path: ./data/cache/safety-boundary-test/data/prompt_v1.0.1.j2
-prompt_template: null
+path: ./data/cache/safety-boundary-test/data/prompt_v1.0.1.j2
