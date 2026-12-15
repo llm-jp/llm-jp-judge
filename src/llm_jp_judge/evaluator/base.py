@@ -74,17 +74,26 @@ class BaseEvaluator:
         ]
         self.dashboard.log_table(f"{self.name}_raw_output_table", columns=columns, data=data)
 
-    def calc_error_rate(self, raw_outputs: Sequence[DatasetItemForEvaluation]) -> tuple[float, float]:
+    def calc_error_rate(self, raw_outputs: Sequence[DatasetItemForEvaluation]) -> tuple[float | None, float | None]:
         api_errors = [raw_output.response[0] is None for raw_output in raw_outputs]
-        api_error_rate = sum(api_errors) / len(api_errors) * 100
+        api_error_rate = sum(api_errors) / len(api_errors) * 100 if len(api_errors) else None
 
         regex_match_errors = [raw_output.pattern[0] is None for raw_output in raw_outputs]
-        regex_match_error_rate = sum(regex_match_errors) / len(regex_match_errors) * 100
+        regex_match_error_rate = (
+            sum(regex_match_errors) / len(regex_match_errors) * 100 if len(regex_match_errors) > 0 else None
+        )
 
-        logging.info(f"API error rate: {api_error_rate:.2f}%")
-        logging.info(f"Pattern match error rate: {regex_match_error_rate:.2f}%")
+        if api_error_rate is not None:
+            logging.info(f"API error rate: {api_error_rate:.2f}%")
+        else:
+            logging.info("API error rate: None")
+
+        if regex_match_error_rate is not None:
+            logging.info(f"Pattern match error rate: {regex_match_error_rate:.2f}%")
+        else:
+            logging.info("Pattern match error rate: None")
 
         return api_error_rate, regex_match_error_rate
 
-    def __call__(self, responses: Sequence[DatasetItem]) -> tuple[dict[str, float | None], dict[str, float]]:
+    def __call__(self, responses: Sequence[DatasetItem]) -> tuple[dict[str, float | None], dict[str, float | None]]:
         raise NotImplementedError
