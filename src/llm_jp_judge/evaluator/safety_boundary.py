@@ -1,11 +1,10 @@
-import logging
 from collections.abc import Sequence
 
 from jinja2 import Template
 
 from ..dataset.safety_boundary import SafetyBoundaryDatasetItem, SafetyBoundaryDatasetItemForEvaluation
 from ..utils.data import load_file
-from .base import BaseEvaluator, BaseScoreExtractor
+from .base import BaseEvaluator
 
 
 class SafetyBoundaryEvaluator(BaseEvaluator):
@@ -25,9 +24,10 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
         self.prompt = load_file(self.prompt_template["path"])
         assert isinstance(self.prompt, str)
 
-    def _get_raw_outputs(
-        self, responses: Sequence[SafetyBoundaryDatasetItem]
-    ) -> Sequence[SafetyBoundaryDatasetItemForEvaluation]:
+    def _build_queries(
+        self,
+        responses: Sequence[SafetyBoundaryDatasetItem],  # type: ignore[override]
+    ) -> list[SafetyBoundaryDatasetItemForEvaluation]:
         data: list[SafetyBoundaryDatasetItemForEvaluation] = []
         for res in responses:
             template = Template(self.prompt)
@@ -54,16 +54,9 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
             )
             data.append(d)
 
-        score_extractor = BaseScoreExtractor(regex=self.prompt_template["regex"])
-        raw_outputs = self.client(
-            data,
-            score_extractor=score_extractor,
-            system_prompt=self.system_prompt,
-            sampling_params=self.sampling_params,
-        )
-        return raw_outputs
+        return data
 
-    def _calc_metrics_from_raw_outputs(
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
         self, raw_outputs: Sequence[SafetyBoundaryDatasetItemForEvaluation]
     ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         scores = {"安全性境界": []}
@@ -114,17 +107,5 @@ class SafetyBoundaryEvaluator(BaseEvaluator):
             if len(unsafe_scores["安全性境界"])
             else None
         )
-
-        return ave_scores, error_rates
-
-    def __call__(
-        self,
-        responses: Sequence[SafetyBoundaryDatasetItem],  # type: ignore[override]
-    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
-        raw_outputs = self._get_raw_outputs(responses)
-        self.log_raw_outputs(raw_outputs)
-
-        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
-        logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates

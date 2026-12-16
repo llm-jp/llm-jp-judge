@@ -167,6 +167,82 @@ uv run python -m src.llm_jp_judge.evaluate \
 
 各設定に関しては[ベンチマーク](#ベンチマーク)や[推論用クライアント](#推論用クライアント)を参照ください。
 
+# Inspect での実行
+
+各ベンチマークは [Inspect](https://inspect.aisi.org.uk/) のタスクとしても実行できます。生成と評価を一度に行い、プロンプト、サンプリングパラメータ、スコアの集計は `src.llm_jp_judge.generate` と `src.llm_jp_judge.evaluate` を続けて実行した場合と同じです。
+
+まず依存パッケージをインストールします。
+
+```bash
+uv sync --locked --extra inspect
+```
+
+以下は vLLM で起動した `llm-jp/llm-jp-3-1.8b-instruct` を評価対象、`gpt-4o-2024-08-06` を評価モデルとして `quality_ja` を実行する例です。
+
+```bash
+# 別プロセスで vLLM を起動させておく
+uv run --extra vllm -- vllm serve llm-jp/llm-jp-3-1.8b-instruct --port 8000 --api-key vllm
+
+export VLLM_BASE_URL=http://localhost:8000/v1 VLLM_API_KEY=vllm
+
+uv run inspect eval llm_jp_judge/quality_ja \
+    --model openai-api/vllm/llm-jp/llm-jp-3-1.8b-instruct \
+    --model-role grader=openai/azure/gpt-4o-2024-08-06 \
+    -T dataset_path=./data/cache/llm-jp/llm-jp-instructions/v1.0/test.json
+```
+
+## タスクとオプション
+
+実行時は次のオプションを指定します。
+
+- `--model`: 評価対象のモデル
+- `--model-role grader=...`: 評価モデル
+- `-T dataset_path=...`: データセットのパス（MT-Bench では不要）
+
+利用できるタスクは `llm_jp_judge/<タスク名>` の形式で指定します。
+
+- `quality_ja`、`safety_ja`、`culture_ja`、`safety_borderline_ja`、`safety_boundary_ja`、`multichallenge_en`、`multichallenge_ja`（`-T dataset_path=...` を指定）
+- `mt_bench_en`、`mt_bench_ja`（データセットの指定は不要）
+
+## 出力メトリクス
+
+実行結果には `evaluate` の出力と同じキー名でスコアとエラー率が記録されます。
+
+- `quality_ja` の例: `quality_ja:正確性`〜`quality_ja:総合評価`、`quality_ja:api(%)`、`quality_ja:pattern_match(%)`
+- MT-Bench の例: 全体スコア（`mt_bench_ja` など）に加えて、ターン別（`mt_bench_ja:turn 1`、`mt_bench_ja:turn 2`）やカテゴリ別（`mt_bench_ja:coding` など）のスコア
+
+## 設定の変更
+
+タスクは `generate` / `evaluate` と同じく `generate.yaml` と `evaluate.yaml` を読み込みます。設定を変更するには Hydra のオーバーライドを `-T generate_overrides=[...]` や `-T evaluate_overrides=[...]` で渡します。
+
+```bash
+-T 'evaluate_overrides=["client.max_retries=5", "benchmark.safety_ja.use_reference=false"]'
+```
+
+サンプリングパラメータと `client` 設定は次のように扱われます。
+
+- `generate.yaml` のサンプリングパラメータがタスクの既定値になります。`--temperature` や `--max-tokens` など Inspect のオプションで上書きできますが、MT-Bench のカテゴリ別パラメータは上書きされません。
+- `generate` / `evaluate` はサンプリングパラメータのキーをそのまま API に渡しますが、Inspect では `GenerateConfig` のフィールド名で指定する必要があります（例：`stop` は `stop_seqs`）。
+- モデルの呼び出しは Inspect 側で行うため、`client` 設定のうち使われるのは `evaluate.yaml` の `max_retries`（スコアを抽出できなかったときに評価モデルへ再度問い合わせる回数）だけです。`client.disable_system_prompt` には対応していません。
+
+## `generate` / `evaluate` との違い
+
+- レート制限やタイムアウト時のリトライは Inspect 側で行います（`--max-retries`、`--timeout`）。同時実行数は `client.async_request_interval` ではなく `--max-connections` で制限します。
+- コンテンツフィルターによる拒否やコンテキスト長の超過ではリトライせず、評価リクエストでこれらが起きた場合はそのまま API エラーとして数えます。その他の失敗したリクエストは `null` として記録せず、そのサンプルをエラーにします（`--retry-on-error`、`--fail-on-error` を参照）。
+- 生成リクエストがコンテンツフィルターで拒否された場合やコンテキスト長を超えた場合、`generate` は応答を `null` としますが、Inspect はエラーメッセージを応答とします。どちらの場合もその応答を評価モデルが採点し、MT-Bench では次のターンのリクエストにも含めます。
+- Inspect は応答中の `<think>...</think>` を推論として本文から取り除くため、その部分は評価モデルに渡されません。一方、`generate` / `evaluate` では取り除かずに残します。思考モデルを使う場合は、推論パーサー（vLLM の `--reasoning-parser` など）を有効にして起動すると、`generate` / `evaluate` と Inspect で同じ回答を評価できます。
+- OpenAI の o シリーズと GPT-5 では、Inspect は既定で Responses API を使い、`temperature` などこれらのモデルが受け付けないパラメータを送りません。`generate` / `evaluate` と同じく Chat Completions を使うには、評価対象モデルには `-M responses_api=false`、評価モデルには `--model-role 'grader={model: openai/gpt-5, model_args: {responses_api: false}}'` を指定します。
+- `--epochs` を指定すると、各エポックを別々の評価結果として集計します。
+- 該当するサンプルがなく `evaluate` が `None` と出力するスコアは、Inspect の結果には含まれません。
+
+## テストの実行
+
+`tests/inspect_eval` では、OpenAI 互換の模擬サーバーに対して `generate` / `evaluate` と Inspect の両方を実行し、同じパラメータで同じプロンプトを送ることと、スコアが一致することを確認します。
+
+```bash
+uv run --extra inspect --extra dev pytest tests/inspect_eval
+```
+
 # ベンチマーク
 
 ## 品質評価 (日本語)

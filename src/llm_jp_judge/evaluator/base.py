@@ -1,11 +1,18 @@
+import itertools
 import json
 import logging
 import re
 from collections.abc import MutableMapping, Sequence
+from typing import TYPE_CHECKING
 
-from ..client.base import BaseClient
 from ..dashboard.base import BaseDashboard
 from ..dataset import DatasetItem, DatasetItemForEvaluation
+
+
+# Only for annotations: importing the client package loads `.env` into the environment (client/remote.py),
+# which the Inspect tasks must not do.
+if TYPE_CHECKING:
+    from ..client.base import BaseClient
 
 
 class BaseScoreExtractor:
@@ -24,7 +31,7 @@ class BaseScoreExtractor:
 class BaseEvaluator:
     def __init__(
         self,
-        client: BaseClient,
+        client: "BaseClient | None",
         dashboard: BaseDashboard,
         prompt_template: MutableMapping,
         metadata: dict[str, str] | None = None,
@@ -95,5 +102,39 @@ class BaseEvaluator:
 
         return api_error_rate, regex_match_error_rate
 
-    def __call__(self, responses: Sequence[DatasetItem]) -> tuple[dict[str, float | None], dict[str, float | None]]:
+    def _build_queries(self, responses: Sequence[DatasetItem]) -> Sequence[DatasetItemForEvaluation]:
+        """Build the judge queries for the generated responses, without calling the judge."""
         raise NotImplementedError
+
+    def _score_extractor(self, query: DatasetItemForEvaluation) -> BaseScoreExtractor:
+        return BaseScoreExtractor(regex=self.prompt_template["regex"])
+
+    def _judge_system_prompt(self, query: DatasetItemForEvaluation) -> str | None:
+        return self.system_prompt
+
+    def _get_raw_outputs(self, responses: Sequence[DatasetItem]) -> list[DatasetItemForEvaluation]:
+        """Send the judge queries, one client call per run of queries that share a metric."""
+        assert self.client is not None
+        raw_outputs: list[DatasetItemForEvaluation] = []
+        for _, group in itertools.groupby(self._build_queries(responses), key=lambda query: query.metric):
+            queries = list(group)
+            raw_outputs += self.client(
+                queries,
+                score_extractor=self._score_extractor(queries[0]),
+                system_prompt=self._judge_system_prompt(queries[0]),
+                sampling_params=self.sampling_params,
+            )
+        return raw_outputs
+
+    def _calc_metrics_from_raw_outputs(
+        self, raw_outputs: Sequence[DatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+        """Aggregate judged queries into scores and error rates. Shared with the Inspect metric."""
+        raise NotImplementedError
+
+    def __call__(self, responses: Sequence[DatasetItem]) -> tuple[dict[str, float | None], dict[str, float | None]]:
+        raw_outputs = self._get_raw_outputs(responses)
+        self.log_raw_outputs(raw_outputs)
+        scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
+        logging.info(f"Scores: {scores}")
+        return scores, error_rates
