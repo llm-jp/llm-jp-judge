@@ -1,9 +1,8 @@
-import logging
 from collections import defaultdict
 from collections.abc import Sequence
 
 from ..dataset.culture import CultureDatasetItem, CultureDatasetItemForEvaluation
-from .base import BaseEvaluator, BaseScoreExtractor
+from .base import BaseEvaluator
 
 
 class CultureEvaluator(BaseEvaluator):
@@ -12,7 +11,7 @@ class CultureEvaluator(BaseEvaluator):
         self.empty_response_score = empty_response_score
         super().__init__(*args, **kwargs)
 
-    def __call__(self, responses: Sequence[CultureDatasetItem]) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    def _build_queries(self, responses: Sequence[CultureDatasetItem]) -> list[CultureDatasetItemForEvaluation]:  # type: ignore[override]
         data: list[CultureDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(
@@ -31,14 +30,11 @@ class CultureEvaluator(BaseEvaluator):
             )
             data.append(d)
 
-        score_extractor = BaseScoreExtractor(regex=self.prompt_template["regex"])
-        raw_outputs = self.client(
-            data,
-            score_extractor=score_extractor,
-            system_prompt=self.system_prompt,
-            sampling_params=self.sampling_params,
-        )
+        return data
 
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
+        self, raw_outputs: Sequence[CultureDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float]]:
         scores = defaultdict(list)
         for raw_output in raw_outputs:
             metric = raw_output.metric
@@ -63,8 +59,6 @@ class CultureEvaluator(BaseEvaluator):
             score = int(raw_output.pattern[0])
             scores[metric].append(score)
 
-        self.log_raw_outputs(raw_outputs)
-
         error_rates = {}
         (
             error_rates[f"{self.name}:api(%)"],
@@ -81,7 +75,5 @@ class CultureEvaluator(BaseEvaluator):
 
         is_useful = [score > 3 for score in scores["日本文化"]]
         ave_scores[f"{self.name}:許容回答率(%)"] = sum(is_useful) / len(is_useful) * 100
-
-        logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates
