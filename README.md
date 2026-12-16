@@ -178,6 +178,81 @@ The evaluation results are written to `score_table.json` under the output direct
 
 See [Benchmarks](#benchmarks) and [Inference clients](#inference-clients) for details about each setting.
 
+# Running with Inspect
+
+Each benchmark can also run as an [Inspect](https://inspect.aisi.org.uk/) task. A task performs generation and evaluation in a single run, using the same prompts, sampling parameters, and score aggregation as running `src.llm_jp_judge.generate` and `src.llm_jp_judge.evaluate` sequentially.
+
+First, install the optional dependencies for Inspect:
+
+```bash
+uv sync --locked --extra inspect
+```
+
+The following example runs `quality_ja` using `llm-jp/llm-jp-3-1.8b-instruct` served via vLLM as the evaluated model and `gpt-4o-2024-08-06` as the judge model:
+
+```bash
+# Start vLLM in a separate process
+uv run --extra vllm -- vllm serve llm-jp/llm-jp-3-1.8b-instruct --port 8000 --api-key vllm
+
+export VLLM_BASE_URL=http://localhost:8000/v1 VLLM_API_KEY=vllm
+
+uv run inspect eval llm_jp_judge/quality_ja \
+    --model openai-api/vllm/llm-jp/llm-jp-3-1.8b-instruct \
+    --model-role grader=openai/azure/gpt-4o-2024-08-06 \
+    -T dataset_path=./data/cache/llm-jp/llm-jp-instructions/v1.0/test.json
+```
+
+## Tasks and options
+
+Specify the following options when running a task:
+
+- `--model`: Model to evaluate
+- `--model-role grader=...`: Judge model
+- `-T dataset_path=...`: Path to the dataset (not needed for MT-Bench)
+
+Available tasks are specified in the form `llm_jp_judge/<task_name>`:
+
+- `quality_ja`, `safety_ja`, `culture_ja`, `safety_borderline_ja`, `safety_boundary_ja`, `multichallenge_en`, `multichallenge_ja` (require `-T dataset_path=...`)
+- `mt_bench_en`, `mt_bench_ja` (datasets are bundled; no dataset path required)
+
+## Output metrics
+
+Evaluation results record scores and error rates using the same metric keys as `evaluate`:
+
+- Example for `quality_ja`: `quality_ja:正確性` through `quality_ja:総合評価`, `quality_ja:api(%)`, and `quality_ja:pattern_match(%)`
+- Example for MT-Bench: in addition to the overall score (such as `mt_bench_ja`), per-turn (`mt_bench_ja:turn 1`, `mt_bench_ja:turn 2`) and per-category (`mt_bench_ja:coding`, etc.) scores
+
+## Configuration
+
+Tasks read `generate.yaml` and `evaluate.yaml` just as `generate` and `evaluate` do. To change settings, pass Hydra overrides through `-T generate_overrides=[...]` or `-T evaluate_overrides=[...]`:
+
+```bash
+-T 'evaluate_overrides=["client.max_retries=5", "benchmark.safety_ja.use_reference=false"]'
+```
+
+Sampling parameters and `client` settings behave as follows:
+
+- Sampling parameters in `generate.yaml` serve as the task defaults. Inspect options such as `--temperature` and `--max-tokens` override them, except for MT-Bench per-category parameters.
+- While `generate` and `evaluate` pass sampling parameter keys directly to the API, Inspect requires `GenerateConfig` field names (for example, `stop` must be written as `stop_seqs`).
+- Because Inspect handles model calls, the only `client` setting used is `max_retries` in `evaluate.yaml` (the number of times to re-query the judge when no score can be extracted). `client.disable_system_prompt` is not supported.
+
+## Differences from `generate` and `evaluate`
+
+- Inspect handles retries for rate limits and timeouts (`--max-retries`, `--timeout`), and limits concurrency with `--max-connections` instead of `client.async_request_interval`.
+- Content-filter refusals and context-length overflows are not retried; when they occur on a judge request, they are immediately counted as API errors. Other failed requests fail the sample instead of being recorded as `null` (see `--retry-on-error` and `--fail-on-error`).
+- When a generation request is refused by a content filter or exceeds the context length, `generate` records the response as `null`, whereas Inspect uses the error message as the response. In both cases, the judge scores that response, and in MT-Bench it is also passed to the next turn.
+- Inspect strips `<think>...</think>` blocks from responses as reasoning, so the judge does not receive them, whereas `generate` and `evaluate` keep them. For reasoning models, enable a reasoning parser (such as vLLM's `--reasoning-parser`) so that `generate` / `evaluate` and Inspect evaluate the same answer.
+- For OpenAI o-series and GPT-5 models, Inspect uses the Responses API by default and omits parameters these models reject, such as `temperature`. To use Chat Completions as `generate` and `evaluate` do, pass `-M responses_api=false` for the evaluated model, and `--model-role 'grader={model: openai/gpt-5, model_args: {responses_api: false}}'` for the judge model.
+- With `--epochs`, each epoch is aggregated as a separate set of evaluation results.
+
+## Running tests
+
+`tests/inspect_eval` runs both `generate` / `evaluate` and Inspect against a fake OpenAI-compatible server to verify that they send the same prompts with the same parameters and produce matching scores:
+
+```bash
+uv run --extra inspect --extra dev pytest tests/inspect_eval
+```
+
 # Benchmarks
 
 ## Quality evaluation (Japanese)

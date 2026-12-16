@@ -1,4 +1,5 @@
-from ..client.base import BaseClient
+from typing import TYPE_CHECKING
+
 from ..dashboard.base import BaseDashboard
 from .base import BaseEvaluator
 from .culture import CultureEvaluator
@@ -10,8 +11,14 @@ from .safety_borderline import SafetyBorderlineEvaluator
 from .safety_boundary import SafetyBoundaryEvaluator
 
 
+# Only for annotations: importing the client package loads `.env` into the environment (client/remote.py),
+# which the Inspect tasks must not do.
+if TYPE_CHECKING:
+    from ..client.base import BaseClient
+
+
 def load_evaluator(
-    client: BaseClient,
+    client: "BaseClient | None",
     dashboard: BaseDashboard,
     metadata: dict[str, str] | None = None,
     metric: str = "abs_quality",

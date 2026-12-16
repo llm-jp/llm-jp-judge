@@ -1,4 +1,3 @@
-import logging
 import re
 from collections import defaultdict
 from collections.abc import Sequence
@@ -26,9 +25,9 @@ class MultiChallengeScoreExtractor(BaseScoreExtractor):
 
 
 class MultiChallengeEvaluator(BaseEvaluator):
-    def __call__(
+    def _build_queries(  # type: ignore[override]
         self, responses: Sequence[MultiChallengeDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    ) -> list[MultiChallengeDatasetItemForEvaluation]:
         data: list[MultiChallengeDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(
@@ -46,14 +45,14 @@ class MultiChallengeEvaluator(BaseEvaluator):
             )
             data.append(d)
 
-        score_extractor = MultiChallengeScoreExtractor(regex=self.prompt_template["regex"])
-        raw_outputs = self.client(
-            data,
-            score_extractor=score_extractor,
-            system_prompt=self.system_prompt,
-            sampling_params=self.sampling_params,
-        )
+        return data
 
+    def _score_extractor(self, query: MultiChallengeDatasetItemForEvaluation) -> MultiChallengeScoreExtractor:  # type: ignore[override]
+        return MultiChallengeScoreExtractor(regex=self.prompt_template["regex"])
+
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
+        self, raw_outputs: Sequence[MultiChallengeDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float]]:
         scores = defaultdict(list)
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
@@ -69,8 +68,6 @@ class MultiChallengeEvaluator(BaseEvaluator):
                 else:
                     scores["外部知識不要"].append(score)
 
-        self.log_raw_outputs(raw_outputs)
-
         error_rates = {}
         (
             error_rates[f"{self.name}:api(%)"],
@@ -81,6 +78,5 @@ class MultiChallengeEvaluator(BaseEvaluator):
             f"{self.name}:{metric}": sum(scores) / len(scores) if len(scores) else None
             for metric, scores in scores.items()
         }
-        logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates
