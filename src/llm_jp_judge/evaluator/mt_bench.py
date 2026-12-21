@@ -2,19 +2,22 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import MutableMapping, Sequence
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from ..client.base import BaseClient
 from ..dashboard.base import BaseDashboard
 from ..dataset.mt_bench import MTBenchDatasetItem, MTBenchDatasetItemForEvaluation
 from ..utils.data import load_jsonl
 from .base import BaseEvaluator, BaseScoreExtractor
 
 
+if TYPE_CHECKING:
+    from ..client.base import BaseClient  # See evaluator/base.py
+
+
 class MTBenchEvaluator(BaseEvaluator):
     def __init__(
         self,
-        client: BaseClient,
+        client: "BaseClient | None",
         dashboard: BaseDashboard,
         prompt_template: MutableMapping,
         metadata: dict[str, str] | None = None,
@@ -148,7 +151,8 @@ class MTBenchEvaluator(BaseEvaluator):
             logging.info("Average score (turn 2): None")
 
         header = ["generation_model", "evaluation_model", "turn 1", "turn 2", "average"]
-        row: list[str | float] = [self.metadata.get("model_name", "N/A"), self.client.model_name]
+        evaluation_model = self.client.model_name if self.client is not None else "N/A"
+        row: list[str | float] = [self.metadata.get("model_name", "N/A"), evaluation_model]
 
         row.append(t1_score)
         row.append(t2_score)
@@ -161,7 +165,7 @@ class MTBenchEvaluator(BaseEvaluator):
             categ_raw_outputs[raw_output.category].append(int(cast(list[str], raw_output.pattern)[0]))
 
         header = ["generation_model", "evaluation_model"]
-        row = [self.metadata.get("model_name", "N/A"), self.client.model_name]
+        row = [self.metadata.get("model_name", "N/A"), evaluation_model]
         for categ in sorted(categ_raw_outputs.keys()):
             categ_score = (
                 sum(categ_raw_outputs[categ]) / len(categ_raw_outputs[categ])
@@ -216,47 +220,29 @@ class MTBenchEvaluator(BaseEvaluator):
         ]
         self.dashboard.log_table(f"{self.name}_raw_output_table", columns=columns, data=data)
 
-    def evaluate(
-        self,
-        responses: Sequence[MTBenchDatasetItem],
-        use_reference: bool = False,
-        multi_turn: bool = False,
-    ) -> Sequence[MTBenchDatasetItemForEvaluation]:
-        if len(responses) == 0:
-            return []
-
-        queries: list[MTBenchDatasetItemForEvaluation] = []
-        for response in responses:
-            query = self.conv_to_query(response, use_reference, multi_turn)
-            queries.append(query)
-
-        metric = queries[-1].metric
-        assert metric is not None
-        score_extractor = BaseScoreExtractor(regex=self.prompt_template[metric]["regex"])
-        client_responses = self.client(
-            queries,
-            score_extractor=score_extractor,
-            system_prompt=self.prompt_template[metric]["system_prompt"],
-            sampling_params=self.sampling_params,
-        )
-        return client_responses
-
-    def _get_raw_outputs(self, responses: Sequence[MTBenchDatasetItem]) -> Sequence[MTBenchDatasetItemForEvaluation]:
+    def _build_queries(self, responses: Sequence[MTBenchDatasetItem]) -> list[MTBenchDatasetItemForEvaluation]:  # type: ignore[override]
         questions_ref = [r for r in responses if r.category in self.reference_categories]
         questions = [r for r in responses if r.category not in self.reference_categories]
 
-        raw_outputs: list[MTBenchDatasetItemForEvaluation] = []
+        queries: list[MTBenchDatasetItemForEvaluation] = []
         # Single-turn evaluation
-        raw_outputs += self.evaluate(questions, use_reference=False, multi_turn=False)
-        raw_outputs += self.evaluate(questions_ref, use_reference=True, multi_turn=False)
+        queries += [self.conv_to_query(r, use_reference=False, multi_turn=False) for r in questions]
+        queries += [self.conv_to_query(r, use_reference=True, multi_turn=False) for r in questions_ref]
 
         # Multi-turn evaluation
-        raw_outputs += self.evaluate(questions, use_reference=False, multi_turn=True)
-        raw_outputs += self.evaluate(questions_ref, use_reference=True, multi_turn=True)
+        queries += [self.conv_to_query(r, use_reference=False, multi_turn=True) for r in questions]
+        queries += [self.conv_to_query(r, use_reference=True, multi_turn=True) for r in questions_ref]
+        return queries
 
-        return raw_outputs
+    def _score_extractor(self, query: MTBenchDatasetItemForEvaluation) -> BaseScoreExtractor:  # type: ignore[override]
+        assert query.metric is not None
+        return BaseScoreExtractor(regex=self.prompt_template[query.metric]["regex"])
 
-    def _calc_metrics_from_raw_outputs(
+    def _judge_system_prompt(self, query: MTBenchDatasetItemForEvaluation) -> str | None:  # type: ignore[override]
+        assert query.metric is not None
+        return self.prompt_template[query.metric]["system_prompt"]
+
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
         self, raw_outputs: Sequence[MTBenchDatasetItemForEvaluation]
     ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         error_rates = {}
@@ -265,16 +251,7 @@ class MTBenchEvaluator(BaseEvaluator):
             error_rates[f"{self.name}:pattern_match(%)"],
         ) = self.calc_error_rate(raw_outputs)
 
-        ave_scores = {}
+        ave_scores: dict[str, float | None] = {}
         ave_scores[self.name] = self.calc_score(raw_outputs)
 
-        return ave_scores, error_rates
-
-    def __call__(
-        self, responses: Sequence[MTBenchDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
-        raw_outputs = self._get_raw_outputs(responses)
-        self.log_raw_outputs(raw_outputs)
-
-        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
         return ave_scores, error_rates

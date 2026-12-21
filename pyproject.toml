@@ -25,6 +25,10 @@ dependencies = [
 vllm = [
     "vllm>=0.15.1",
 ]
+inspect = [
+    "inspect-ai>=0.3.297; python_version >= '3.11'",
+    "openai>=3.4.0; python_version >= '3.11'",  # required by Inspect's OpenAI-compatible providers
+]
 dev = [
     "mypy>=1.19.1",
     "ruff>=0.15.4",
@@ -40,3 +44,10 @@ line-length = 119
 
 [tool.ruff.lint.isort]
 lines-after-imports = 2
+
+[project.entry-points.inspect_ai]
+llm_jp_judge = "llm_jp_judge.inspect_eval._registry"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

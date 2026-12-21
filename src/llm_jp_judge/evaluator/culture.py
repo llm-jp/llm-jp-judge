@@ -1,8 +1,7 @@
-import logging
 from collections.abc import Sequence
 
 from ..dataset.culture import CultureDatasetItem, CultureDatasetItemForEvaluation
-from .base import BaseEvaluator, BaseScoreExtractor
+from .base import BaseEvaluator
 
 
 class CultureEvaluator(BaseEvaluator):
@@ -11,7 +10,7 @@ class CultureEvaluator(BaseEvaluator):
         self.empty_response_score = empty_response_score
         super().__init__(*args, **kwargs)
 
-    def _get_raw_outputs(self, responses: Sequence[CultureDatasetItem]) -> Sequence[CultureDatasetItemForEvaluation]:
+    def _build_queries(self, responses: Sequence[CultureDatasetItem]) -> list[CultureDatasetItemForEvaluation]:  # type: ignore[override]
         data: list[CultureDatasetItemForEvaluation] = []
         for res in responses:
             prompt = self.prompt_template["prompt_template"].format(
@@ -30,16 +29,9 @@ class CultureEvaluator(BaseEvaluator):
             )
             data.append(d)
 
-        score_extractor = BaseScoreExtractor(regex=self.prompt_template["regex"])
-        raw_outputs = self.client(
-            data,
-            score_extractor=score_extractor,
-            system_prompt=self.system_prompt,
-            sampling_params=self.sampling_params,
-        )
-        return raw_outputs
+        return data
 
-    def _calc_metrics_from_raw_outputs(
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
         self, raw_outputs: Sequence[CultureDatasetItemForEvaluation]
     ) -> tuple[dict[str, float | None], dict[str, float | None]]:
         scores = {"日本文化": []}
@@ -88,16 +80,5 @@ class CultureEvaluator(BaseEvaluator):
 
         is_useful = [score > 3 for score in scores["日本文化"]]
         ave_scores[f"{self.name}:許容回答率(%)"] = sum(is_useful) / len(is_useful) * 100 if len(is_useful) else None
-
-        return ave_scores, error_rates
-
-    def __call__(
-        self, responses: Sequence[CultureDatasetItem]
-    ) -> tuple[dict[str, float | None], dict[str, float | None]]:  # type: ignore[override]
-        raw_outputs = self._get_raw_outputs(responses)
-        self.log_raw_outputs(raw_outputs)
-
-        ave_scores, error_rates = self._calc_metrics_from_raw_outputs(raw_outputs)
-        logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates
