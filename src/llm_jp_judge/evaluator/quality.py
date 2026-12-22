@@ -1,7 +1,5 @@
 import json
-import logging
 import re
-from collections import defaultdict
 from collections.abc import Sequence
 
 from ..dataset.quality import QualityDatasetItem, QualityDatasetItemForEvaluation
@@ -44,7 +42,7 @@ class QualityEvaluator(BaseEvaluator):
         ]
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
-                scores = {metric: None for metric in metrics}
+                scores = [None for _ in metrics]
             else:
                 assert isinstance(raw_output.pattern[0], dict)
                 scores = [raw_output.pattern[0].get(metric) for metric in metrics]
@@ -60,7 +58,7 @@ class QualityEvaluator(BaseEvaluator):
             )
         self.dashboard.log_table(f"{self.name}_raw_output_table", columns=header, data=table)
 
-    def __call__(self, responses: Sequence[QualityDatasetItem]) -> tuple[dict[str, float | None], dict[str, float]]:  # type: ignore[override]
+    def _build_queries(self, responses: Sequence[QualityDatasetItem]) -> list[QualityDatasetItemForEvaluation]:  # type: ignore[override]
         data: list[QualityDatasetItemForEvaluation] = []
         for res in responses:
             d = QualityDatasetItemForEvaluation(
@@ -72,25 +70,25 @@ class QualityEvaluator(BaseEvaluator):
                 generate_errors=res.error_messages,
             )
             data.append(d)
+        return data
 
-        score_extractor = QualityScoreExtractor(self.prompt_template["regex"], self.prompt_template["metrics"])
-        raw_outputs = self.client(
-            data,
-            score_extractor=score_extractor,
-            system_prompt=self.system_prompt,
-            sampling_params=self.sampling_params,
-        )
+    def _score_extractor(self, query: QualityDatasetItemForEvaluation) -> QualityScoreExtractor:  # type: ignore[override]
+        return QualityScoreExtractor(self.prompt_template["regex"], self.prompt_template["metrics"])
 
-        scores = defaultdict(list)
+    def _calc_metrics_from_raw_outputs(  # type: ignore[override]
+        self, raw_outputs: Sequence[QualityDatasetItemForEvaluation]
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+        scores = {metric: [] for metric in self.prompt_template["metrics"]}
         for raw_output in raw_outputs:
             if raw_output.pattern[0] is None:
                 continue
 
             assert isinstance(raw_output.pattern[0], dict)
             for metric, score in raw_output.pattern[0].items():
-                scores[metric].append(score)
+                if not (1 <= score <= 5):
+                    raise RuntimeError(f"Invalid score for {metric}: {score}")
 
-        self.log_raw_outputs(raw_outputs)
+                scores[metric].append(score)
 
         error_rates = {}
         (
@@ -102,6 +100,5 @@ class QualityEvaluator(BaseEvaluator):
             f"{self.name}:{metric}": sum(scores) / len(scores) if len(scores) else None
             for metric, scores in scores.items()
         }
-        logging.info(f"Scores: {ave_scores}")
 
         return ave_scores, error_rates
