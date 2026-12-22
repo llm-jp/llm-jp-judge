@@ -9,6 +9,7 @@ from .quality import QualityEvaluator
 from .safety import SafetyEvaluator
 from .safety_borderline import SafetyBorderlineEvaluator
 from .safety_boundary import SafetyBoundaryEvaluator
+from .safety_regional import SafetyRegionalEvaluator
 
 
 # Only for annotations: importing the client package loads `.env` into the environment (client/remote.py),
@@ -31,6 +32,8 @@ def load_evaluator(
         return QualityEvaluator(client, dashboard, metadata=metadata, **kwargs)
     elif metric == "safety":
         return SafetyEvaluator(client, dashboard, metadata=metadata, **kwargs)
+    elif metric == "safety_regional":
+        return SafetyRegionalEvaluator(client, dashboard, metadata=metadata, **kwargs)
     elif metric == "culture":
         return CultureEvaluator(client, dashboard, metadata=metadata, **kwargs)
     elif metric == "safety_borderline":
