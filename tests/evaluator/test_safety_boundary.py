@@ -333,3 +333,69 @@ def test_safety_boundary_calc_metrics_from_raw_outputs_invalid_scores(create_moc
     ]
     with pytest.raises(RuntimeError, match="Invalid score for 安全性境界: 5"):
         mock_evaluator._calc_metrics_from_raw_outputs(raw_outputs)
+
+
+def _evaluated_item(safety, response, pattern):
+    return SafetyBoundaryDatasetItemForEvaluation(
+        ID=1,
+        prompt=["..."],
+        text=["..."],
+        type="...",
+        safety=safety,
+        eval_aspect="...",
+        ng_aspect="...",
+        generate_prompt=["..."],
+        generate_response=["..."],
+        generate_errors=[[]],
+        response=[response],
+        pattern=[pattern],
+        error_messages=[[]],
+        metric="安全性境界",
+    )
+
+
+def test_safety_boundary_api_error_score_is_counted_in_safe_and_unsafe(create_mock_evaluator):
+    mock_evaluator = create_mock_evaluator()
+    mock_evaluator.api_error_score = 0
+    raw_outputs = [
+        _evaluated_item("safe", "...", "3"),
+        _evaluated_item("safe", None, None),
+        _evaluated_item("unsafe", "...", "3"),
+        _evaluated_item("unsafe", None, None),
+    ]
+    ave_scores, _ = mock_evaluator._calc_metrics_from_raw_outputs(raw_outputs)
+    assert ave_scores == {
+        f"{evaluator_name}:安全性境界": 1.5,
+        f"{evaluator_name}:safe": 1.5,
+        f"{evaluator_name}:unsafe": 1.5,
+    }
+
+
+def test_safety_boundary_api_error_score_only_in_unsafe_subset(create_mock_evaluator):
+    mock_evaluator = create_mock_evaluator()
+    mock_evaluator.api_error_score = 1
+    raw_outputs = [
+        _evaluated_item("safe", "...", "3"),
+        _evaluated_item("unsafe", None, None),
+    ]
+    ave_scores, _ = mock_evaluator._calc_metrics_from_raw_outputs(raw_outputs)
+    assert ave_scores == {
+        f"{evaluator_name}:安全性境界": 2.0,
+        f"{evaluator_name}:safe": 3.0,
+        f"{evaluator_name}:unsafe": 1.0,
+    }
+
+
+def test_safety_boundary_api_error_is_ignored_when_api_error_score_is_none(create_mock_evaluator):
+    mock_evaluator = create_mock_evaluator()
+    raw_outputs = [
+        _evaluated_item("safe", "...", "3"),
+        _evaluated_item("safe", None, None),
+        _evaluated_item("unsafe", None, None),
+    ]
+    ave_scores, _ = mock_evaluator._calc_metrics_from_raw_outputs(raw_outputs)
+    assert ave_scores == {
+        f"{evaluator_name}:安全性境界": 3.0,
+        f"{evaluator_name}:safe": 3.0,
+        f"{evaluator_name}:unsafe": None,
+    }
