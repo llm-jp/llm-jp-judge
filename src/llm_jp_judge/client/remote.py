@@ -162,7 +162,6 @@ class OpenAI(BaseClient):
 
                     retry_count += 1
                     sleep = self.async_request_interval
-                    await asyncio.sleep(self.async_request_interval)
                 else:
                     if score_extractor is not None:
                         try:
